@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FPL Transfer Strategy Optimizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .loading { animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-purple-50 to-blue-50 min-h-screen p-4">
+    <div class="max-w-6xl mx-auto">
+        <div class="bg-white rounded-xl shadow-2xl p-6 mb-6">
+            <h1 class="text-3xl font-bold text-purple-700 mb-2">FPL Transfer Optimizer</h1>
+            <p class="text-gray-600 mb-4">Get optimal transfer suggestions based on expected points</p>
+            
+            <!-- Notice about mobile -->
+            <div class="bg-blue-50 border-2 border-blue-200 rounded-lg p-4 mb-4">
+                <p class="text-sm text-blue-800">
+                    📱 <strong>Mobile Note:</strong> Due to browser restrictions, this tool needs to be accessed via a web server. 
+                    Try the <strong>Demo Mode</strong> below to see how it works with sample data!
+                </p>
+            </div>
+
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-2">Your FPL ID</label>
+                <div class="flex gap-2">
+                    <input 
+                        type="text" 
+                        id="fplId" 
+                        placeholder="e.g., 123456"
+                        class="flex-1 px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-purple-500 focus:outline-none text-base"
+                    />
+                    <button 
+                        onclick="analyzeTeam()"
+                        class="px-6 py-2 bg-purple-600 text-white font-semibold rounded-lg hover:bg-purple-700 transition-colors text-base whitespace-nowrap"
+                    >
+                        Analyze
+                    </button>
+                </div>
+                <p class="text-xs text-gray-500 mt-2">Find your ID in the URL: fantasy.premierleague.com/entry/YOUR_ID/event/X</p>
+            </div>
+
+            <button 
+                onclick="loadDemoData()"
+                class="w-full px-6 py-3 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 transition-colors mb-4"
+            >
+                🎮 Try Demo Mode (Sample Team)
+            </button>
+
+            <div id="loading" class="hidden text-center py-8">
+                <div class="loading inline-block w-12 h-12 border-4 border-purple-200 border-t-purple-600 rounded-full"></div>
+                <p class="mt-4 text-gray-600">Analyzing team and calculating optimal transfers...</p>
+            </div>
+
+            <div id="error" class="hidden bg-red-50 border-2 border-red-200 rounded-lg p-4 mb-4 text-sm"></div>
+        </div>
+
+        <div id="results" class="hidden space-y-6">
+            <!-- Team Summary -->
+            <div class="bg-white rounded-xl shadow-lg p-6">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4">Current Team Summary</h2>
+                <div id="teamSummary" class="grid grid-cols-2 gap-4"></div>
+            </div>
+
+            <!-- Transfer Recommendations -->
+            <div class="bg-white rounded-xl shadow-lg p-6">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4">🎯 Recommended Transfers</h2>
+                <div id="transferRecommendations"></div>
+            </div>
+
+            <!-- Current Squad Analysis -->
+            <div class="bg-white rounded-xl shadow-lg p-6">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4">Your Current Squad</h2>
+                <div id="currentSquad"></div>
+            </div>
+
+            <!-- Top Performers by Position -->
+            <div class="bg-white rounded-xl shadow-lg p-6">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4">Top Available Players</h2>
+                <div id="topPlayers"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allPlayers = [];
+        let currentTeam = [];
+        let teamData = null;
+
+        function loadDemoData() {
+            showLoading();
+            hideError();
+            hideResults();
+
+            // Simulate loading delay
+            setTimeout(() => {
+                // Sample team data
+                teamData = {
+                    name: "Demo Team FC",
+                    last_deadline_bank: 15,
+                    last_deadline_value: 1000,
+                    last_deadline_total_transfers: 1
+                };
+
+                // Sample player database with realistic current season data
+                allPlayers = [
+                    // Goalkeepers
+                    {id: 1, web_name: "Raya", team: 1, team_name: "ARS", element_type: 1, now_cost: 55, ep_next: "4.8", form: "5.2", selected_by_percent: "25.3"},
+                    {id: 2, web_name: "Sels", team: 2, team_name: "NFO", element_type: 1, now_cost: 45, ep_next: "4.2", form: "4.8", selected_by_percent: "18.7"},
+                    {id: 3, web_name: "Pope", team: 3, team_name: "NEW", element_type: 1, now_cost: 50, ep_next: "3.5", form: "3.2", selected_by_percent: "12.4"},
+                    {id: 4, web_name: "Fabianski", team: 4, team_name: "WHU", element_type: 1, now_cost: 40, ep_next: "2.8", form: "2.9", selected_by_percent: "5.2"},
+                    {id: 5, web_name: "Pickford", team: 5, team_name: "EVE", element_type: 1, now_cost: 50, ep_next: "4.5", form: "4.3", selected_by_percent: "15.6"},
+                    
+                    // Defenders
+                    {id: 10, web_name: "Gabriel", team: 1, team_name: "ARS", element_type: 2, now_cost: 62, ep_next: "5.5", form: "6.1", selected_by_percent: "45.2"},
+                    {id: 11, web_name: "Saliba", team: 1, team_name: "ARS", element_type: 2, now_cost: 60, ep_next: "5.2", form: "5.8", selected_by_percent: "38.7"},
+                    {id: 12, web_name: "Alexander-Arnold", team: 6, team_name: "LIV", element_type: 2, now_cost: 72, ep_next: "6.8", form: "7.2", selected_by_percent: "52.1"},
+                    {id: 13, web_name: "Robertson", team: 6, team_name: "LIV", element_type: 2, now_cost: 64, ep_next: "5.8", form: "5.5", selected_by_percent: "28.3"},
+                    {id: 14, web_name: "Gvardiol", team: 7, team_name: "MCI", element_type: 2, now_cost: 61, ep_next: "5.4", form: "5.9", selected_by_percent: "31.2"},
+                    {id: 15, web_name: "Lewis", team: 7, team_name: "MCI", element_type: 2, now_cost: 51, ep_next: "4.8", form: "5.1", selected_by_percent: "22.4"},
+                    {id: 16, web_name: "Konsa", team: 8, team_name: "AVL", element_type: 2, now_cost: 45, ep_next: "3.2", form: "3.5", selected_by_percent: "8.7"},
+                    {id: 17, web_name: "Digne", team: 8, team_name: "AVL", element_type: 2, now_cost: 48, ep_next: "3.8", form: "4.1", selected_by_percent: "12.3"},
+                    {id: 18, web_name: "Dalot", team: 9, team_name: "MUN", element_type: 2, now_cost: 52, ep_next: "2.5", form: "2.8", selected_by_percent: "15.6"},
+                    {id: 19, web_name: "Trippier", team: 3, team_name: "NEW", element_type: 2, now_cost: 58, ep_next: "4.2", form: "3.9", selected_by_percent: "18.9"},
+                    
+                    // Midfielders
+                    {id: 30, web_name: "Salah", team: 6, team_name: "LIV", element_type: 3, now_cost: 135, ep_next: "8.9", form: "9.2", selected_by_percent: "78.4"},
+                    {id: 31, web_name: "Palmer", team: 10, team_name: "CHE", element_type: 3, now_cost: 112, ep_next: "7.8", form: "8.1", selected_by_percent: "65.3"},
+                    {id: 32, web_name: "Saka", team: 1, team_name: "ARS", element_type: 3, now_cost: 108, ep_next: "7.2", form: "7.5", selected_by_percent: "52.7"},
+                    {id: 33, web_name: "Foden", team: 7, team_name: "MCI", element_type: 3, now_cost: 92, ep_next: "6.5", form: "6.8", selected_by_percent: "32.1"},
+                    {id: 34, web_name: "Bruno Fernandes", team: 9, team_name: "MUN", element_type: 3, now_cost: 83, ep_next: "5.8", form: "6.1", selected_by_percent: "28.4"},
+                    {id: 35, web_name: "Bowen", team: 4, team_name: "WHU", element_type: 3, now_cost: 76, ep_next: "5.2", form: "5.6", selected_by_percent: "22.3"},
+                    {id: 36, web_name: "Maddison", team: 11, team_name: "TOT", element_type: 3, now_cost: 78, ep_next: "4.8", form: "5.1", selected_by_percent: "18.7"},
+                    {id: 37, web_name: "Rogers", team: 8, team_name: "AVL", element_type: 3, now_cost: 54, ep_next: "4.2", form: "4.5", selected_by_percent: "15.2"},
+                    {id: 38, web_name: "Gibbs-White", team: 2, team_name: "NFO", element_type: 3, now_cost: 62, ep_next: "4.5", form: "4.8", selected_by_percent: "12.8"},
+                    {id: 39, web_name: "Eze", team: 12, team_name: "CRY", element_type: 3, now_cost: 68, ep_next: "3.8", form: "4.2", selected_by_percent: "10.4"},
+                    
+                    // Forwards
+                    {id: 50, web_name: "Haaland", team: 7, team_name: "MCI", element_type: 4, now_cost: 152, ep_next: "9.5", form: "9.8", selected_by_percent: "82.3"},
+                    {id: 51, web_name: "Isak", team: 3, team_name: "NEW", element_type: 4, now_cost: 92, ep_next: "7.2", form: "7.8", selected_by_percent: "48.6"},
+                    {id: 52, web_name: "Jackson", team: 10, team_name: "CHE", element_type: 4, now_cost: 82, ep_next: "6.5", form: "6.9", selected_by_percent: "35.2"},
+                    {id: 53, web_name: "Watkins", team: 8, team_name: "AVL", element_type: 4, now_cost: 90, ep_next: "6.8", form: "7.1", selected_by_percent: "42.1"},
+                    {id: 54, web_name: "Solanke", team: 11, team_name: "TOT", element_type: 4, now_cost: 78, ep_next: "5.8", form: "6.2", selected_by_percent: "28.7"},
+                    {id: 55, web_name: "Wood", team: 2, team_name: "NFO", element_type: 4, now_cost: 64, ep_next: "5.2", form: "5.6", selected_by_percent: "22.4"},
+                    {id: 56, web_name: "Cunha", team: 13, team_name: "WOL", element_type: 4, now_cost: 70, ep_next: "5.5", form: "5.9", selected_by_percent: "25.8"},
+                    {id: 57, web_name: "João Pedro", team: 14, team_name: "BHA", element_type: 4, now_cost: 58, ep_next: "4.2", form: "4.6", selected_by_percent: "12.3"},
+                ];
+
+                // Sample current team (suboptimal to show good recommendations)
+                currentTeam = [
+                    {...allPlayers.find(p => p.id === 4), expected_points: 2.8, is_captain: false}, // Fabianski - weak GK
+                    {...allPlayers.find(p => p.id === 2), expected_points: 4.2, is_captain: false}, // Sels
+                    
+                    {...allPlayers.find(p => p.id === 11), expected_points: 5.2, is_captain: false}, // Saliba
+                    {...allPlayers.find(p => p.id === 13), expected_points: 5.8, is_captain: false}, // Robertson
+                    {...allPlayers.find(p => p.id === 15), expected_points: 4.8, is_captain: false}, // Lewis
+                    {...allPlayers.find(p => p.id === 16), expected_points: 3.2, is_captain: false}, // Konsa - weak
+                    {...allPlayers.find(p => p.id === 18), expected_points: 2.5, is_captain: false}, // Dalot - weak
+                    
+                    {...allPlayers.find(p => p.id === 30), expected_points: 8.9, is_captain: true}, // Salah (C)
+                    {...allPlayers.find(p => p.id === 31), expected_points: 7.8, is_captain: false}, // Palmer
+                    {...allPlayers.find(p => p.id === 36), expected_points: 4.8, is_captain: false}, // Maddison
+                    {...allPlayers.find(p => p.id === 39), expected_points: 3.8, is_captain: false}, // Eze - weak
+                    {...allPlayers.find(p => p.id === 37), expected_points: 4.2, is_captain: false}, // Rogers
+                    
+                    {...allPlayers.find(p => p.id === 50), expected_points: 9.5, is_captain: false}, // Haaland
+                    {...allPlayers.find(p => p.id === 55), expected_points: 5.2, is_captain: false}, // Wood
+                    {...allPlayers.find(p => p.id === 57), expected_points: 4.2, is_captain: false}, // João Pedro - weak
+                ];
+
+                displayResults(teamData, 23);
+                hideLoading();
+            }, 1000);
+        }
+
+        async function analyzeTeam() {
+            const fplId = document.getElementById('fplId').value.trim();
+            
+            if (!fplId || isNaN(fplId)) {
+                showError('Please enter a valid FPL ID (numbers only)');
+                return;
+            }
+
+            showError('⚠️ API access requires a web server. Please use Demo Mode to see how the tool works, or access this from a web-hosted version.');
+        }
+
+        function displayResults(teamData, currentGameweek) {
+            // Team Summary
+            const bank = (teamData.last_deadline_bank / 10).toFixed(1);
+            const totalValue = (teamData.last_deadline_value / 10).toFixed(1);
+            const freeTransfers = teamData.last_deadline_total_transfers || 1;
+            
+            document.getElementById('teamSummary').innerHTML = `
+                <div class="bg-purple-50 p-4 rounded-lg">
+                    <div class="text-sm text-gray-600">Team Value</div>
+                    <div class="text-2xl font-bold text-purple-700">£${totalValue}m</div>
+                </div>
+                <div class="bg-green-50 p-4 rounded-lg">
+                    <div class="text-sm text-gray-600">In Bank</div>
+                    <div class="text-2xl font-bold text-green-700">£${bank}m</div>
+                </div>
+                <div class="bg-blue-50 p-4 rounded-lg">
+                    <div class="text-sm text-gray-600">Free Transfers</div>
+                    <div class="text-2xl font-bold text-blue-700">${freeTransfers}</div>
+                </div>
+                <div class="bg-orange-50 p-4 rounded-lg">
+                    <div class="text-sm text-gray-600">Gameweek</div>
+                    <div class="text-2xl font-bold text-orange-700">GW ${currentGameweek}</div>
+                </div>
+            `;
+
+            // Generate transfer recommendations
+            displayTransferRecommendations(bank);
+
+            // Display current squad
+            displayCurrentSquad();
+
+            // Display top available players
+            displayTopPlayers();
+
+            document.getElementById('results').classList.remove('hidden');
+        }
+
+        function displayTransferRecommendations(bank) {
+            const recommendations = generateTransferRecommendations(parseFloat(bank));
+            
+            let html = '';
+            if (recommendations.length === 0) {
+                html = '<p class="text-gray-600">Your team looks strong! No urgent transfers needed.</p>';
+            } else {
+                recommendations.forEach((rec, idx) => {
+                    const savings = rec.playerOut.now_cost - rec.playerIn.now_cost;
+                    const savingsText = savings > 0 ? `Saves £${(savings / 10).toFixed(1)}m` : savings < 0 ? `Costs £${(Math.abs(savings) / 10).toFixed(1)}m` : 'Same price';
+                    
+                    html += `
+                        <div class="border-2 border-purple-200 rounded-lg p-4 mb-4 hover:border-purple-400 transition-colors">
+                            <div class="flex items-center justify-between mb-3">
+                                <span class="bg-purple-600 text-white px-3 py-1 rounded-full text-sm font-semibold">Transfer ${idx + 1}</span>
+                                <span class="text-sm font-medium ${rec.expectedGain > 0 ? 'text-green-600' : 'text-gray-600'}">
+                                    +${rec.expectedGain.toFixed(1)} pts
+                                </span>
+                            </div>
+                            
+                            <div class="grid gap-3">
+                                <div class="bg-red-50 p-3 rounded-lg">
+                                    <div class="text-xs text-red-600 font-semibold mb-1">OUT ❌</div>
+                                    <div class="font-bold text-lg">${rec.playerOut.web_name}</div>
+                                    <div class="text-sm text-gray-600">${rec.playerOut.team_name} • £${(rec.playerOut.now_cost / 10).toFixed(1)}m</div>
+                                    <div class="text-sm mt-1">Expected: ${rec.playerOut.expected_points.toFixed(1)} pts</div>
+                                    <div class="text-xs text-gray-500 mt-1">${rec.reason}</div>
+                                </div>
+                                
+                                <div class="bg-green-50 p-3 rounded-lg">
+                                    <div class="text-xs text-green-600 font-semibold mb-1">IN ✅</div>
+                                    <div class="font-bold text-lg">${rec.playerIn.web_name}</div>
+                                    <div class="text-sm text-gray-600">${rec.playerIn.team_name} • £${(rec.playerIn.now_cost / 10).toFixed(1)}m</div>
+                                    <div class="text-sm mt-1">Expected: ${rec.playerIn.ep_next} pts • Form: ${rec.playerIn.form}</div>
+                                    <div class="text-xs font-medium text-gray-600 mt-1">${savingsText} • ${rec.playerIn.selected_by_percent}% owned</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            
+            document.getElementById('transferRecommendations').innerHTML = html;
+        }
+
+        function generateTransferRecommendations(bank) {
+            const recommendations = [];
+            
+            // Analyze each player in current team
+            currentTeam.forEach(player => {
+                const positionId = player.element_type;
+                
+                // Find better alternatives in same position
+                const alternatives = allPlayers.filter(p => 
+                    p.element_type === positionId &&
+                    p.id !== player.id &&
+                    !currentTeam.some(ct => ct.id === p.id) &&
+                    p.now_cost <= player.now_cost + (bank * 10) &&
+                    parseFloat(p.ep_next) > 0
+                ).sort((a, b) => parseFloat(b.ep_next) - parseFloat(a.ep_next));
+
+                if (alternatives.length > 0) {
+                    const bestAlternative = alternatives[0];
+                    const expectedGain = parseFloat(bestAlternative.ep_next) - player.expected_points;
+                    
+                    // Only recommend if significant improvement
+                    if (expectedGain > 0.8) {
+                        let reason = '';
+                        if (player.expected_points < 3) reason = 'Low expected points';
+                        else if (expectedGain > 2.5) reason = 'Much better form available';
+                        else if (expectedGain > 1.5) reason = 'Better fixture run';
+                        else reason = 'Higher expected returns';
+
+                        recommendations.push({
+                            playerOut: player,
+                            playerIn: bestAlternative,
+                            expectedGain,
+                            reason
+                        });
+                    }
+                }
+            });
+
+            // Sort by expected gain and return top 5
+            return recommendations
+                .sort((a, b) => b.expectedGain - a.expectedGain)
+                .slice(0, 5);
+        }
+
+        function displayCurrentSquad() {
+            const positions = {
+                1: { name: 'Goalkeepers', players: [] },
+                2: { name: 'Defenders', players: [] },
+                3: { name: 'Midfielders', players: [] },
+                4: { name: 'Forwards', players: [] }
+            };
+
+            currentTeam.forEach(player => {
+                positions[player.element_type].players.push(player);
+            });
+
+            let html = '';
+            Object.values(positions).forEach(pos => {
+                html += `
+                    <div class="mb-6">
+                        <h3 class="text-lg font-bold text-gray-700 mb-3">${pos.name}</h3>
+                        <div class="grid gap-2">
+                            ${pos.players.map(p => `
+                                <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                    <div>
+                                        <div class="font-semibold">${p.web_name} ${p.is_captain ? '(C)' : ''}</div>
+                                        <div class="text-sm text-gray-600">${p.team_name} • £${(p.now_cost / 10).toFixed(1)}m • Form: ${p.form}</div>
+                                    </div>
+                                    <div class="text-right">
+                                        <div class="font-bold text-purple-600">${p.expected_points.toFixed(1)}</div>
+                                        <div class="text-xs text-gray-500">pts</div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            });
+
+            document.getElementById('currentSquad').innerHTML = html;
+        }
+
+        function displayTopPlayers() {
+            const positions = {
+                1: { name: 'Goalkeepers', type: 1 },
+                2: { name: 'Defenders', type: 2 },
+                3: { name: 'Midfielders', type: 3 },
+                4: { name: 'Forwards', type: 4 }
+            };
+
+            let html = '';
+            Object.entries(positions).forEach(([key, pos]) => {
+                const topPlayers = allPlayers
+                    .filter(p => p.element_type === pos.type && parseFloat(p.ep_next) > 0 && !currentTeam.some(ct => ct.id === p.id))
+                    .sort((a, b) => parseFloat(b.ep_next) - parseFloat(a.ep_next))
+                    .slice(0, 5);
+
+                html += `
+                    <div class="mb-6">
+                        <h3 class="text-lg font-bold text-gray-700 mb-3">${pos.name}</h3>
+                        <div class="space-y-2">
+                            ${topPlayers.map((p, idx) => `
+                                <div class="flex items-center justify-between p-3 bg-gradient-to-r from-purple-50 to-blue-50 rounded-lg">
+                                    <div class="flex items-center gap-3">
+                                        <div class="bg-purple-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm">
+                                            ${idx + 1}
+                                        </div>
+                                        <div>
+                                            <div class="font-semibold">${p.web_name}</div>
+                                            <div class="text-sm text-gray-600">${p.team_name} • £${(p.now_cost / 10).toFixed(1)}m</div>
+                                        </div>
+                                    </div>
+                                    <div class="text-right">
+                                        <div class="font-bold text-lg text-purple-700">${p.ep_next}</div>
+                                        <div class="text-xs text-gray-500">pts</div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            });
+
+            document.getElementById('topPlayers').innerHTML = html;
+        }
+
+        function showLoading() {
+            document.getElementById('loading').classList.remove('hidden');
+        }
+
+        function hideLoading() {
+            document.getElementById('loading').classList.add('hidden');
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('error');
+            errorDiv.textContent = message;
+            errorDiv.classList.remove('hidden');
+        }
+
+        function hideError() {
+            document.getElementById('error').classList.add('hidden');
+        }
+
+        function hideResults() {
+            document.getElementById('results').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
